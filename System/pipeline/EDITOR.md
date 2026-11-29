@@ -31,6 +31,9 @@ Keep every field of draft.json (source, info, rows, ...); change only what needs
     word, a restart in the middle), pick another take of that row from the transcript and rewrite the `keep` ranges for it.
   - A row with `start: null` was not found: search the transcript for it (he may have paraphrased). If he really
     skipped it, leave it out and say so in `notes`.
+  - He says "again" (transcribed "again", "gain", "a gain") right after a failed attempt and then redoes that
+    passage. Cut the failed attempt (only the passage he redoes) plus the word "again"; the attempt with no "again"
+    after it is the keeper (see EDITOR_NOTES.md, 29 Nov 2026).
   - Unscripted lines are usually asides to himself ("ok, again"): cut them. Keep a good ad-lib only if it sounds like
     part of the video, and say so in `notes`.
 - `keep`: `[start, end]` in SOURCE seconds, in time order, not overlapping. Never cut inside a word; start a range
