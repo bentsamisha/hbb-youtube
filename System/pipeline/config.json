@@ -146,6 +146,10 @@
   "claude_bin": "",
   "claude_model": "",
   "drive_scripts_folder": "1_hjuLz5ZJZ_HKQNC2s3MZZgnqQHGevTx",
+  "drive_archive": {
+   "on": true,
+   "max_wait_hours_for_drive_processing": 24
+  },
   "warn_when_queue_below": 1,
   "keep_raw_days_after_post": 14
  },

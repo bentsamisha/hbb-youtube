@@ -39,6 +39,10 @@
 8. After it's live: Claude posts the pinned comment from `YOUTUBE.txt` under the video and pins it (Monday run).
 9. Comments: every morning Claude reads new YouTube and LinkedIn comments and drafts replies in the chat.
    Claude never posts a reply: you copy the ones you like.
+10. Archive: once an episode is live, the finished video goes to its numbered folder on Google Drive (next to
+    `Video_N_Script`) as `Episode N HBB.mp4`, its Shorts as `Episode N Short 1.mp4` and so on. Each file is checked
+    on Drive (same size, same MD5 checksum, same picture size once Drive has processed it) and only then deleted
+    from the Mac to save space. Needs Drive write access once: `hbb.py auth drive` (the Mac reminds you).
 
 ## What the edit does
 - **Retakes and pauses**: every paragraph of the production table is matched to the transcript; the last complete

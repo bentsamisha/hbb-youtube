@@ -2,7 +2,7 @@
 
   hbb.py tick               one pass over every folder (launchd runs this every 5 min and when a folder changes)
   hbb.py status             what's where, and the next free posting slot
-  hbb.py auth youtube|drive connect the HoneyBadger and Bees channel / read-only Drive access for the scripts
+  hbb.py auth youtube|drive connect the HoneyBadger and Bees channel / Drive (scripts + archive of finished videos)
   hbb.py scripts            export the Video_N_Script docs from Google Drive into HBB/Scripts
   hbb.py run <video|folder> [--episode N]   process one recording now, in the foreground
   hbb.py rerender <folder>  render an episode in "2 Review" again (same edit, e.g. after adding B-roll)
@@ -22,6 +22,7 @@ Folders (in HBB/):
 """
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
@@ -976,6 +977,122 @@ def cleanup_posted():
         write_json(info(folder, "job.json"), job)
 
 
+# ---------------------------------------------------------------- Drive archive (Mykhailo, 29 Nov 2026)
+# Once an episode is live: upload the finished video and its Shorts to the episode's own Drive folder (the folder
+# named with the episode number, next to Video_N_Script), check Drive holds exactly the same file (size + MD5, and
+# the same picture size once Drive has processed it), and only then delete the copy on the Mac to free space.
+
+def archive_cfg():
+    return acfg().get("drive_archive") or {}
+
+
+def file_md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def archive_files(folder, ep):
+    """[(local path, Drive name)]: the episode as "Episode N HBB.mp4" (like Episodes 10-11) and every Short."""
+    out = []
+    main = main_video(folder)
+    if main:
+        out.append((main, "Episode %d HBB.mp4" % ep))
+    for p in sorted(glob.glob(os.path.join(folder, "Shorts*", "*.mp4"))):
+        sub = os.path.basename(os.path.dirname(p)).replace("Shorts", "").strip()
+        base = os.path.splitext(os.path.basename(p))[0]
+        out.append((p, "Episode %d %s%s.mp4" % (ep, base, (" (%s)" % sub) if sub else "")))
+    return out
+
+
+def _once(job, key, title, msg):
+    if job.get(key) != msg:
+        notify(title, msg)
+        job[key] = msg
+
+
+def archive_posted():
+    if not archive_cfg().get("on", True):
+        return
+    parent = acfg().get("drive_scripts_folder")
+    if not parent or not os.path.exists(os.path.join(pub.SECRETS, "drive_token.json")):
+        return
+    posted = [(f, j) for f, j in jobs_in("posted") if not j.get("drive_archived") and _ep_no(j) != 999]
+    if not posted:
+        return
+    if not pub.drive_can_write():
+        stamp = os.path.join(DIRS["logs"], "drive_archive_auth.txt")
+        if not os.path.exists(stamp) or time.time() - os.path.getmtime(stamp) > 86400:
+            notify("Drive archive", "Run once in Terminal: ~/HBB/System/pipeline/.venv/bin/python "
+                   "~/HBB/System/pipeline/hbb.py auth drive  (allow Drive access) so finished videos can move to Drive")
+            with open(stamp, "w") as f:
+                f.write(datetime.now().isoformat())
+        return
+    max_wait = archive_cfg().get("max_wait_hours_for_drive_processing", 24) * 3600
+    for folder, job in posted:
+        ep = _ep_no(job)
+        state = job.get("drive_archive") or {}
+        jpath = info(folder, "job.json")
+        if not state.get("_folder"):
+            f = pub.drive_find(parent, str(ep), folder=True)
+            if not f:
+                _once(job, "drive_archive_error", "Drive archive", "%s: no folder named %d in the scripts folder on "
+                      "Drive; videos stay on the Mac" % (job["episode"], ep))
+                write_json(jpath, job)
+                continue
+            state["_folder"] = f["id"]
+        for path, name in archive_files(folder, ep):
+            key = os.path.relpath(path, folder)
+            st = state.get(key) or {}
+            if st.get("deleted"):
+                continue
+            if not st.get("id"):
+                st.update(md5=file_md5(path), size=os.path.getsize(path), name=name)
+                same = pub.drive_find(state["_folder"], name)
+                if same and same.get("md5Checksum") == st["md5"]:
+                    st.update(id=same["id"], uploaded_at=time.time())
+                else:
+                    log("drive archive: uploading", key, "->", name)
+                    res = pub.drive_upload(path, state["_folder"], name)
+                    st.update(id=res["id"], uploaded_at=time.time())
+                state[key] = st
+                job["drive_archive"] = state
+                write_json(jpath, job)
+                return  # one upload per tick, so the other steps are not held up for long
+            meta = pub.drive_file(st["id"])
+            if meta.get("trashed") or int(meta.get("size") or 0) != st["size"] or meta.get("md5Checksum") != st["md5"]:
+                _once(job, "drive_archive_error", "Drive archive", "%s: %s on Drive does not match the Mac copy; "
+                      "uploading it again, nothing deleted" % (job["episode"], name))
+                state[key] = {}
+                continue
+            vm = meta.get("videoMediaMetadata") or {}
+            if not vm.get("width"):
+                if time.time() - st.get("uploaded_at", 0) < max_wait:
+                    continue  # Drive is still processing the video for playback; check again later
+            else:
+                try:
+                    pr = editor.probe(path)
+                    if (int(vm["width"]), int(vm["height"])) != (pr["width"], pr["height"]):
+                        _once(job, "drive_archive_error", "Drive archive", "%s: %s plays at %sx%s on Drive, not %sx%s; "
+                              "kept on the Mac" % (job["episode"], name, vm["width"], vm["height"], pr["width"], pr["height"]))
+                        continue
+                except Exception as e:
+                    log("drive archive: probe", e)
+            os.remove(path)
+            st.update(deleted=time.time(), drive_width=vm.get("width"), drive_height=vm.get("height"))
+            state[key] = st
+            log("drive archive: verified on Drive and deleted on the Mac:", key)
+        job["drive_archive"] = state
+        if all(v.get("deleted") for k, v in state.items() if not k.startswith("_")) and not archive_files(folder, ep):
+            job["drive_archived"] = time.time()
+            job.pop("drive_archive_error", None)
+            notify("Archived", "%s: video and Shorts are in Google Drive (folder %d) and were removed from the Mac"
+                   % (job["episode"], ep))
+        write_json(jpath, job)
+
+
 def check_queue():
     """Once a day: warn when nothing is scheduled for the next posting slot (1 video a week)."""
     stamp = os.path.join(DIRS["logs"], "queue_warning.txt")
@@ -1177,7 +1294,7 @@ def tick():
     except BlockingIOError:
         return  # another tick is still working (a render takes a while)
     for step in (review_deadline, process_approved, process_scheduled, process_shorts, sync_scripts, import_card, process_changes,
-                 process_inbox, cleanup_posted, check_queue):
+                 process_inbox, cleanup_posted, archive_posted, check_queue):
         try:
             step()
         except Exception:

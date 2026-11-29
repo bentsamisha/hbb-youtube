@@ -1,9 +1,10 @@
-"""YouTube upload (Data API v3) and Google Drive read access for the scripts. Used by hbb.py.
+"""YouTube upload (Data API v3) and Google Drive access (script export, archive of finished videos). Used by hbb.py.
 
 Logins live in HBB/System/secrets/ (never committed, never shared):
   google_client.json   OAuth "Desktop app" client from Google Cloud (see Guides/Setup Steps.md)
   youtube_token.json   written by `hbb.py auth youtube` (pick the HoneyBadger and Bees channel)
-  drive_token.json     written by `hbb.py auth drive`   (read-only, only to export the script docs)
+  drive_token.json     written by `hbb.py auth drive`   (export the script docs, upload finished videos to the
+                       episode folders next to the scripts)
 """
 import json
 import os
@@ -15,7 +16,8 @@ SECRETS = os.path.join(os.path.dirname(PIPE), "secrets")
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
              "https://www.googleapis.com/auth/youtube",           # thumbnail, playlist, change a scheduled video
              "https://www.googleapis.com/auth/youtube.force-ssl"]  # caption upload
-DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+DRIVE_FULL = "https://www.googleapis.com/auth/drive"
+DRIVE_SCOPES = [DRIVE_FULL]  # read the scripts + upload finished videos (29 Nov 2026; was drive.readonly)
 
 
 class PublishError(Exception):
@@ -61,7 +63,7 @@ def auth(kind):
     if kind == "youtube":
         ch = youtube().channels().list(part="snippet", mine=True).execute()["items"][0]["snippet"]["title"]
         return "YouTube connected: %s" % ch
-    return "Google Drive connected (read-only)"
+    return "Google Drive connected (scripts + video archive)"
 
 
 def _service(kind, api, version):
@@ -71,7 +73,9 @@ def _service(kind, api, version):
     data = _load("%s_token.json" % kind)
     if not data:
         raise NeedsAuth("run: hbb.py auth %s" % kind)
-    creds = Credentials.from_authorized_user_info(data, YT_SCOPES if kind == "youtube" else DRIVE_SCOPES)
+    # keep the scopes the token was granted: asking a refresh for more than that fails (an old read-only Drive token
+    # keeps exporting the scripts until `hbb.py auth drive` is run again)
+    creds = Credentials.from_authorized_user_info(data, YT_SCOPES if kind == "youtube" else (data.get("scopes") or DRIVE_SCOPES))
     if not creds.valid:
         try:
             creds.refresh(Request())
@@ -87,6 +91,41 @@ def youtube():
 
 def drive():
     return _service("drive", "drive", "v3")
+
+
+def drive_can_write():
+    """True once the Drive login includes write access (`hbb.py auth drive` run after 29 Nov 2026)."""
+    return DRIVE_FULL in ((_load("drive_token.json") or {}).get("scopes") or [])
+
+
+def _q(name):
+    return name.replace("\\", "\\\\").replace("'", "\\'")
+
+
+DRIVE_FIELDS = "id, name, size, md5Checksum, trashed, videoMediaMetadata"
+
+
+def drive_find(parent_id, name, folder=False):
+    q = "'%s' in parents and name = '%s' and trashed = false" % (parent_id, _q(name))
+    q += " and mimeType %s 'application/vnd.google-apps.folder'" % ("=" if folder else "!=")
+    r = drive().files().list(q=q, fields="files(%s)" % DRIVE_FIELDS).execute().get("files", [])
+    return r[0] if r else None
+
+
+def drive_file(file_id):
+    return drive().files().get(fileId=file_id, fields=DRIVE_FIELDS).execute()
+
+
+def drive_upload(path, folder_id, name, mimetype="video/mp4"):
+    """Resumable upload into a Drive folder. Returns {"id", "size", "md5Checksum"}."""
+    from googleapiclient.http import MediaFileUpload
+    req = drive().files().create(body={"name": name, "parents": [folder_id]}, fields="id, size, md5Checksum",
+                                 media_body=MediaFileUpload(path, mimetype=mimetype, chunksize=32 * 1024 * 1024,
+                                                            resumable=True))
+    resp = None
+    while resp is None:
+        _, resp = req.next_chunk(num_retries=5)
+    return resp
 
 
 def youtube_upload(video, yt, publish_at_utc, thumbnail=None, captions=None, category="27", playlist_id=""):
