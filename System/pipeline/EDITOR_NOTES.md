@@ -29,3 +29,12 @@ The Claude editor reads this before every edit and appends a dated line when a c
   before "I'm not a lawyer") so one line runs straight into the next.
 - 2026-11-20: review renders are 1080p (fast); when a folder moves to 3 Approved the pipeline renders the final in 4K
   (camera at full 4K, graphics drawn at HD and scaled) and uploads that. Nothing to do in edit.json.
+- 2026-11-28 (Ep 14 review): **No two graphics may ever be on screen together, and every graphic must sit fully
+  inside the frame.** End each one (until incl. its fade) before the next starts; a chapter sting lasts 3.6 s, so the
+  next card starts after it. Keep panel kickers short (they don't wrap). Every card's text must be fully visible for
+  at least 1.5 s before it leaves. Anchors match the words AFTER `fixes`, and a word starting before a keep range is
+  not in the kept words: re-check every phrase you anchor on, or a failed match falls back to a single word elsewhere.
+- 2026-11-29: **"Again" marks a retake.** When Mykhailo says "again" (the transcript may write it "gain", "a gain",
+  "ok again"), the attempt of that passage just before it failed. Cut that failed attempt (from where the redone
+  passage starts, not everything earlier) together with the word "again", and keep the attempt after it. If he says
+  "again" once more, that attempt failed too. The take with no "again" after it is the good one.
