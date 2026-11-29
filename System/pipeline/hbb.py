@@ -403,6 +403,17 @@ def process_inbox():
             continue
         if os.path.isdir(path) and not editor.gather(path):
             continue
+        if os.path.isfile(path):
+            clip = re.sub(r"^\d{8}(-\d{4})? ", "", base)
+            twin = next((os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(DIRS["raw"], "*" + clip))
+                         if os.path.isfile(p) and os.path.getsize(p) == os.path.getsize(path)), None)
+            if twin:  # the same clip was already edited: don't make a second episode from it
+                dup = os.path.join(DIRS["raw"], "_duplicates")
+                os.makedirs(dup, exist_ok=True)
+                shutil.move(path, os.path.join(dup, base))
+                notify("Duplicate skipped", "%s is the same clip as %s (already edited); moved to Raw Footage/_duplicates"
+                       % (base, twin))
+                continue
         raw = os.path.join(DIRS["raw"], base)
         if os.path.exists(raw):
             raw = os.path.join(DIRS["raw"], "%s %s" % (time.strftime("%Y%m%d-%H%M"), base))
@@ -1164,6 +1175,21 @@ def card_cfg():
     return {"on": True, "since": "2026-11-20T10:00:00+00:00", "min_seconds": 60, **acfg().get("card_import", {})}
 
 
+def already_have(name, size):
+    """The same camera clip (same name, with or without a date prefix, and same size) already in 1 Inbox or Raw
+    Footage? (29 Nov 2026: C0020 was copied twice, once dropped by hand and once from the card, and edited twice.)"""
+    for d in (DIRS["inbox"], DIRS["raw"]):
+        for p in glob.glob(os.path.join(d, "*" + name)) + glob.glob(os.path.join(d, "*" + name.lower())):
+            b = os.path.basename(p)
+            if (b == name or b.endswith(" " + name) or b.lower().endswith(" " + name.lower())) and os.path.isfile(p):
+                try:
+                    if os.path.getsize(p) == size:
+                        return os.path.relpath(p, ROOT)
+                except OSError:
+                    pass
+    return None
+
+
 def import_card():
     c = card_cfg()
     if not c["on"]:
@@ -1193,9 +1219,9 @@ def import_card():
             write_json(seen_path, seen)
             continue
         name = os.path.basename(clip)
-        raw = os.path.join(DIRS["raw"], name)
-        if os.path.exists(raw) and os.path.getsize(raw) == st.st_size:
-            seen[key] = {"skipped": "already in Raw Footage", "at": time.time()}
+        twin = already_have(name, st.st_size)
+        if twin:
+            seen[key] = {"skipped": "already here: %s" % twin, "at": time.time()}
             write_json(seen_path, seen)
             continue
         dest = os.path.join(DIRS["inbox"], name)
