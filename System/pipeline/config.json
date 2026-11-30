@@ -150,6 +150,19 @@
    "on": true,
    "max_wait_hours_for_drive_processing": 24
   },
+  "episode_videos": {
+   "1": {"id": "Gl1WncZk_wU", "title": "Enterprise Compliance, Without the Enterprise Headache | Welcome to HoneyBadger & Bees"},
+   "2": {"id": "X6AhxAelqbU", "title": "5 ISO 27001 Myths Costing SaaS Startups Time and Money in 2026"},
+   "3": {"id": "sJJKb6MFpMs", "title": "ISO 27001: Should You Hire a Consultant or DIY It? An Auditor's Honest Take"},
+   "4": {"id": "NatBbnKV_-U", "title": "How to Scope Your ISMS Correctly - The Step That Makes or Breaks ISO 27001"},
+   "5": {"id": "11fDYy6A9-w", "title": "ISO 27001 vs SOC 2: You're Probably Asking the Wrong Question"},
+   "6": {"id": "3mUBP-wEO_w", "title": "What Actually Happens During an ISO 27001 Audit - An Auditor's Honest Take"},
+   "7": {"id": "a8OK6IeVQ0M", "title": "Statement of Applicability - The ISO 27001 Document Most Companies Get Wrong"},
+   "8": {"id": "_tpZkqZnoho", "title": "How to Get ISO 27001 Certified Fast - Without Burning Out Your Team"},
+   "9": {"id": "55XmvW7zQ-A", "title": "ISO 27001 and AI - Does Your Certificate Still Cover You?"},
+   "10": {"id": "YyEgkfuPJJk", "title": "Shadow AI - You Have More AI Than You Think"},
+   "11": {"id": "w4Sz8VBAoJQ", "title": "ISO 42001 - Does Your Company Actually Need It?"}
+  },
   "warn_when_queue_below": 1,
   "keep_raw_days_after_post": 14
  },

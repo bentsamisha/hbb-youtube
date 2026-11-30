@@ -229,8 +229,65 @@ def edit_and_render(job, notes=None):
 
 # ---------------------------------------------------------------- the episode folder
 
-def youtube_text(post, edit, cfg_):
-    """YouTube title/description/tags from post.json, in the house style; timestamps are exact (from the edit)."""
+def episode_videos():
+    """Episode number -> {"id", "title", "public_at"}: episodes 1-11 from config autopilot.episode_videos (all public),
+    later ones from the job.json of every uploaded episode (public_at = its publish time)."""
+    reg = {str(k): dict(v) for k, v in (acfg().get("episode_videos") or {}).items()}
+    for stage in ("scheduled", "posted"):
+        for folder, job in jobs_in(stage):
+            yt = job.get("youtube") or {}
+            m = re.match(r"EP\.?\s*(\d+)", job.get("episode", ""), re.I)
+            if m and yt.get("id"):
+                post = read_json(info(folder, "post.json")) or {}
+                reg[m.group(1)] = {"id": yt["id"], "title": post.get("title") or job.get("label", ""),
+                                   "public_at": yt.get("publish_at") or job.get("slot")}
+    return reg
+
+
+def _iso(t):
+    try:
+        return datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+NEXT_RE = re.compile(r"next (video|episode)|once it is published|coming soon", re.I)
+EP_RE = re.compile(r"\b(?:episode|ep\.?)\s*(\d+)", re.I)
+
+
+def mention_links(edit, job, reg=None):
+    """The episodes this video points to ("link below" in the script = a card in edit.json), plus the next episode
+    once it is public. A link is only added when that video is public by the time this one is (or already is)."""
+    if not job:
+        return []
+    m = re.match(r"EP\.?\s*(\d+)", job.get("episode", ""), re.I)
+    me = m.group(1) if m else None
+    reg = episode_videos() if reg is None else reg
+    now = datetime.now(timezone.utc)
+    mine = _iso((job.get("youtube") or {}).get("publish_at") or job.get("slot")) or now
+    ok = lambda e: e and (not e.get("public_at") or (_iso(e["public_at"]) or now) <= max(mine, now))
+    out, seen = [], set()
+    for c in (edit or {}).get("cards", []):
+        what = c.get("what", "")
+        n = EP_RE.search(what)
+        if NEXT_RE.search(what) or not n or n.group(1) == me or n.group(1) in seen:
+            continue
+        seen.add(n.group(1))
+        e = reg.get(n.group(1))
+        if ok(e):
+            out.append("▶️ %s: https://youtu.be/%s" % (editor.no_em_dash(e["title"]).strip(), e["id"]))
+    sections = []
+    if out:
+        sections.append("\U0001f4fa MENTIONED IN THIS VIDEO\n" + "\n".join(out))
+    nxt = reg.get(str(int(me) + 1)) if me else None
+    if nxt and nxt.get("public_at") and (_iso(nxt["public_at"]) or now) <= now:
+        sections.append("⏭️ NEXT EPISODE\n%s: https://youtu.be/%s" % (editor.no_em_dash(nxt["title"]).strip(), nxt["id"]))
+    return sections
+
+
+def youtube_text(post, edit, cfg_, job=None):
+    """YouTube title/description/tags from post.json, in the house style; timestamps are exact (from the edit).
+    With the job, the episodes the video mentions get their links (see mention_links)."""
     b = cfg_["brand"]
     tl = editor.Timeline(edit["keep"])
     fix = editor.no_em_dash
@@ -241,6 +298,7 @@ def youtube_text(post, edit, cfg_):
         desc.append("⏱️ TIMESTAMPS\n" + "\n".join(chap))
     if post.get("audience"):
         desc.append("\U0001f3af WHO THIS VIDEO IS FOR\n" + "\n".join("✅ " + fix(a) for a in post["audience"]))
+    desc += mention_links(edit, job)
     desc.append("\U0001f517 GET IN TOUCH\n\U0001f310 Free Estimate: %s\n\U0001f4bc LinkedIn DM: %s" % (b["website"], b["linkedin"]))
     if post.get("question"):
         desc.append("\U0001f4e9 " + fix(post["question"]))
@@ -261,7 +319,7 @@ def write_upload_kit(folder):
     if not post or not edit:
         return
     c = cfg()
-    yt = youtube_text(post, edit, c)
+    yt = youtube_text(post, edit, c, job)
     tl = editor.Timeline(edit["keep"])
     rend = read_json(info(folder, "render.json"), {}) or {}
     if job.get("slot"):
@@ -548,13 +606,14 @@ def process_approved():
         try:
             post = read_json(info(folder, "post.json"))
             edit = read_json(info(folder, "edit.json"))
-            yt = youtube_text(post, edit, cfg())
+            yt = youtube_text(post, edit, cfg(), job)
             yt["synthetic"] = bool((read_json(info(folder, "render.json"), {}) or {}).get("broll_used"))
             res = pub.youtube_upload(main_video(folder), yt, slot.astimezone(timezone.utc),
                                      thumbnail=thumb_file(folder),
                                      captions=info(folder, "subtitles.srt") if acfg().get("upload_captions", True) else None,
                                      category=acfg().get("category_id", "27"), playlist_id=acfg().get("playlist_id", ""))
-            job.update(youtube=res, stage="scheduled", uploaded=time.time(), error=None)
+            job.update(youtube=res, stage="scheduled", uploaded=time.time(), error=None,
+                       yt_description_md5=hashlib.md5(yt["description"].encode("utf-8")).hexdigest())
             write_json(info(folder, "job.json"), job)
             write_upload_kit(folder)
             try:
@@ -1307,6 +1366,42 @@ def review_deadline():
         notify("Auto-approved", "%s was still in 2 Review: approved as it is for %s" % (job.get("episode"), slot.strftime("%a %d %b %H:%M")))
 
 
+# ---------------------------------------------------------------- description links
+# The scripts say "link below" when they point to another episode. The description lists those episodes
+# (mention_links) and, once the next episode is public, links it too. This step keeps the YouTube description of
+# every uploaded episode in line with that text: it updates it only when the text built here changes, so a
+# description edited by hand in Studio is left alone until post.json or the links change.
+
+def sync_descriptions():
+    if not acfg().get("sync_descriptions", True):
+        return
+    reg = episode_videos()
+    for stage in ("scheduled", "posted"):
+        for folder, job in jobs_in(stage):
+            yt_id = (job.get("youtube") or {}).get("id")
+            post, edit = read_json(info(folder, "post.json")), read_json(info(folder, "edit.json"))
+            if not yt_id or not post or not edit:
+                continue
+            desc = youtube_text(post, edit, cfg(), job)["description"]
+            h = hashlib.md5(desc.encode("utf-8")).hexdigest()
+            if job.get("yt_description_md5") == h:
+                continue
+            if time.time() - (job.get("yt_description_try") or 0) < 3600:
+                continue
+            try:
+                pub.youtube_set_description(yt_id, desc)
+                job.update(yt_description_md5=h, yt_description_set=time.time(), yt_description_error=None)
+                log("description updated:", job.get("episode"), yt_id)
+            except Exception as e:
+                job.update(yt_description_try=time.time(), yt_description_error=str(e)[:300])
+                log("description update failed:", job.get("episode"), e)
+            write_json(info(folder, "job.json"), job)
+            try:
+                write_upload_kit(folder)
+            except Exception as e:
+                log("upload kit:", e)
+
+
 def tick():
     for d in DIRS.values():
         os.makedirs(d, exist_ok=True)
@@ -1320,7 +1415,7 @@ def tick():
     except BlockingIOError:
         return  # another tick is still working (a render takes a while)
     for step in (review_deadline, process_approved, process_scheduled, process_shorts, sync_scripts, import_card, process_changes,
-                 process_inbox, cleanup_posted, archive_posted, check_queue):
+                 process_inbox, cleanup_posted, archive_posted, sync_descriptions, check_queue):
         try:
             step()
         except Exception:
