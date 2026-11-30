@@ -38,3 +38,10 @@ The Claude editor reads this before every edit and appends a dated line when a c
   "ok again"), the attempt of that passage just before it failed. Cut that failed attempt (from where the redone
   passage starts, not everything earlier) together with the word "again", and keep the attempt after it. If he says
   "again" once more, that attempt failed too. The take with no "again" after it is the good one.
+- 2026-11-29 (from Ep 17): **"Wait, one more thing" before the next-video tease.** From Ep 17 the script has a short
+  hook after "like and subscribe" ("Wait, wait. Don't go yet..." / "Hold on, before you click away..."), so viewers
+  don't treat the subscribe line as the end. Keep it with its natural pauses and put a `lower` card on it:
+  `{"type": "lower", "kicker": "Wait", "title": "One more thing", "accent": ["One more thing"]}` from the hook's first
+  word (after the `subscribe` button has ended) until just before the `next` card's anchor, as the "Before you go"
+  card in Ep 14 at 6:12. Add a `zoom` cue `{"kind": "in"}` from the hook to the end of the tease so the camera
+  punches in on "Wait". Never cut the hook as a throwaway line.
