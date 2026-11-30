@@ -181,6 +181,22 @@ def youtube_status(video_id):
     return (r.get("items") or [{}])[0].get("status", {})
 
 
+def youtube_set_description(video_id, description):
+    """Replace only the description. snippet.update overwrites the whole snippet, so the current title, category,
+    tags and languages are read first and sent back unchanged."""
+    api = youtube()
+    items = api.videos().list(part="snippet", id=video_id).execute().get("items") or []
+    if not items:
+        raise RuntimeError("video %s not found" % video_id)
+    sn = items[0]["snippet"]
+    body = {"title": sn["title"], "categoryId": sn["categoryId"], "description": description}
+    for k in ("tags", "defaultLanguage", "defaultAudioLanguage"):
+        if sn.get(k):
+            body[k] = sn[k]
+    api.videos().update(part="snippet", body={"id": video_id, "snippet": body}).execute()
+    return sn.get("description", "")
+
+
 def youtube_reschedule(video_id, publish_at_utc):
     api = youtube()
     api.videos().update(part="status", body={"id": video_id, "status": {
