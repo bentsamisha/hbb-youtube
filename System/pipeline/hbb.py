@@ -16,6 +16,8 @@ Folders (in HBB/):
                 - move the folder into "3 Approved" to schedule it, or
                 - write what to change into CHANGES.txt inside the folder (Claude re-edits it), or
                 - drop B-roll clips into its "B-roll" folder as broll_01.mp4, broll_02.mp4 ... (re-rendered automatically)
+                - (Claude only) after changing System/work/<job>/edit.json by hand, create an empty RERENDER file in the
+                  folder: the next tick renders it again without the Claude editor
   3 Approved    uploaded to YouTube on the next tick, scheduled for the next free slot (Mondays 09:00 Lisbon by default)
   4 Scheduled   uploaded and waiting for its publish time (YouTube publishes it itself, the Mac can be off)
   5 Posted      live; "Additional info/job.json" has the link
@@ -509,7 +511,18 @@ def process_changes():
         if os.path.exists(fp) and os.path.exists(wp) and os.path.getmtime(fp) > os.path.getmtime(wp) + 2:
             shutil.copy(fp, wp)
             write_upload_kit(folder)
+        rr = os.path.join(folder, "RERENDER")
         try:
+            # RERENDER: the edit.json in System/work/<job> was changed by hand (e.g. by Claude in the project thread):
+            # render it again as it is, without asking the Claude editor
+            if os.path.exists(rr) and not os.path.exists(changes):
+                os.rename(rr, os.path.join(folder, "RERENDER done %s" % time.strftime("%Y-%m-%d %H%M")))
+                notify("Re-render", "%s: rendering the updated edit" % job["episode"])
+                shutil.copy(info(folder, "post.json"), wp)
+                editor.render(name, log=log)
+                to_review(name, job["episode"], job.get("summary", ""))
+                notify("Updated", "%s is ready again in \"2 Review\"" % job["episode"])
+                continue
             if os.path.exists(changes) and stable(changes, age=20):
                 notes = open(changes).read().strip()
                 os.rename(changes, os.path.join(folder, "CHANGES done %s.txt" % time.strftime("%Y-%m-%d %H%M")))
