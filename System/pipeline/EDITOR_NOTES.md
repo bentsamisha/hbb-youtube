@@ -45,3 +45,9 @@ The Claude editor reads this before every edit and appends a dated line when a c
   word (after the `subscribe` button has ended) until just before the `next` card's anchor, as the "Before you go"
   card in Ep 14 at 6:12. Add a `zoom` cue `{"kind": "in"}` from the hook to the end of the tease so the camera
   punches in on "Wait". Never cut the hook as a throwaway line.
+- 2026-12-04 (confirmed by Mykhailo on EP.15/EP.16 review): **The tease hook is ALWAYS kept, in every episode**, also when
+  it is not in the script and he improvises it ("Please, please wait, wait", "This is not the end of the video. Wait
+  for this."). Take its last good take (the "again" rule applies) and put it right after the `like and subscribe`
+  clip. The treatment is the one above: a `Wait · One more thing` lower card on the hook (about 4 s, ending before the
+  next lower card) and a `zoom` `{"kind": "in"}` from the hook to the end of the tease. If a lower card in the tease
+  is anchored on a mis-transcribed phrase, anchor it on its source second instead. Reference: EP.15 v2 at 5:20.
